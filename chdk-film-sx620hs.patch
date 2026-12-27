@@ -1,0 +1,187 @@
+diff -ruN a/README.md b/README.md
+--- a/README.md	2026-12-27 09:36:15.844512870 +0100
++++ b/README.md	2026-12-27 09:36:15.861923190 +0100
+@@ -25,6 +25,28 @@
+ 
+ All the films have been fine-tuned and slightly modified.
+ 
++<!-- SX620HS-PORT -->
++## Canon SX620 HS (untested, work in progress)
++
++The SX620 HS already has a CHDK platform (`platform/sx620hs`, firmware 100a / 100b / 100c / 110a: 12-bit RAW 5344x3950, RGGB). `film.c` works from `camera_sensor`, so it needed only small changes (`CAMERA_sx620hs` in `core/film.c`, `core/conf.c`, `core/gui.c`):
++
++- **Picker:** open it with the CHDK ALT button (Playback by default on this camera, there is no Print button). There is no DISP button either, so **RAW** is toggled with **WiFi**, or with **Video** when WiFi is your ALT button.
++- **Developing light:** blinks the Canon status LED (`camera_set_led(0, ...)`). If it stays lit or dark after a shot, flip `FILM_DEV_LED_REST` in `core/film.c`.
++- **Auto camera colour:** off by default, because `PROPCASE_MY_COLORS` (propset 10) is marked untested on this camera. Enable it in the menu once you have checked that it does not change the wrong setting.
++- **Speed:** about 1.7x more pixels than the SX240 HS (roughly 13 s per photo if the CPU is as fast).
++- **Modes:** CHDK skips RAW in Hybrid Auto, Handheld Night Scene, High-speed Burst and Low Light, so no film look there. Use **P**.
++- **First test:** pick Tri-X 400, shoot in P mode. The JPEG must come out black and white with grain. If the JPEG is unchanged, this camera's JPEG is not made from the raw buffer CHDK sees, and the approach will not work on it.
++
++Build (pick your firmware: `100a`, `100b`, `100c` or `110a`; find it with ACID):
++
++```bash
++mkdir -p bin && make PLATFORM=sx620hs PLATFORMSUB=110a fir
++```
++
++Then copy the resulting `PS.FI2` and the `CHDK` folder to a bootable FAT32 card as for the SX240 HS (see INSTALL.md).
++
++Host preview with the SX620 HS frame: `EXTRA_CFLAGS="-DCAM_SENSOR_BITS_PER_PIXEL=12 -DHOST_SX620HS" film-tools/host/build.sh /tmp/filmprev`.
++
+ ## Film stocks
+ 
+ | Stock | Look |
+diff -ruN a/core/conf.c b/core/conf.c
+--- a/core/conf.c	2026-12-27 09:36:15.844123354 +0100
++++ b/core/conf.c	2026-12-27 09:36:15.851720210 +0100
+@@ -552,7 +552,11 @@
+     CONF_INFO(272, conf.film_grain_size,                        CONF_DEF_VALUE, i:0),
+     CONF_INFO(273, conf.film_vignette,                          CONF_DEF_VALUE, i:1),
+     CONF_INFO(274, conf.film_osd,                               CONF_DEF_VALUE, i:1),
++#if defined(CAMERA_sx620hs)
++    CONF_INFO(275, conf.film_camera_color,                      CONF_DEF_VALUE, i:0),  // PROPCASE_MY_COLORS (propset 10) is untested on the SX620 HS: off until checked
++#else
+     CONF_INFO(275, conf.film_camera_color,                      CONF_DEF_VALUE, i:1),
++#endif
+     CONF_INFO(276, conf.film_dev_screen,                        CONF_DEF_VALUE, i:1),
+     CONF_INFO(277, conf.film_layout,                            CONF_DEF_VALUE, i:0),
+ 
+diff -ruN a/core/film.c b/core/film.c
+--- a/core/film.c	2026-12-27 09:36:15.844034721 +0100
++++ b/core/film.c	2026-12-27 09:36:15.848339792 +0100
+@@ -336,6 +336,14 @@
+ 
+ #if defined(CAMERA_sx240hs)
+ static void dev_led_set(int on) { camera_set_led(0, on, 0); }    // power LED
++#elif defined(CAMERA_sx620hs)
++// SX620 HS: same Canon status LED as the SX240 HS (camera_set_led index 0, platform/sx620hs/lib.c).
++// FILM_DEV_LED_REST is the state put back after developing: 0 = off, 1 = on.
++// If the LED stays lit (or dark) after a shot, flip this value.
++#ifndef FILM_DEV_LED_REST
++#define FILM_DEV_LED_REST 0
++#endif
++static void dev_led_set(int on) { camera_set_led(0, on, 0); }
+ #else
+ static void dev_led_set(int on) { debug_led(on); }
+ #endif
+@@ -349,8 +357,8 @@
+     dev_led_was_on = (*(volatile long*)DEV_LED_REG == DEV_LED_ON);
+ #elif defined(CAMERA_sx240hs)
+     dev_led_was_on = 1;        // power LED is normally lit
+-#elif defined(CAMERA_sx240hs)
+-    dev_led_was_on = 1;        // power LED is normally lit
++#elif defined(CAMERA_sx620hs)
++    dev_led_was_on = FILM_DEV_LED_REST;
+ #else
+     dev_led_was_on = 0;
+ #endif
+@@ -1009,9 +1017,24 @@
+     return camera_info.state.mode_rec && !camera_info.state.mode_video && !camera_info.state.state_kbd_script_run && !open;
+ }
+ 
+-static int raw_key_free()
++// Key that toggles RAW in the picker (0 = none free). Most cameras use DISP;
++// the SX620 HS has no DISP button, so it uses WiFi, or Video when WiFi is the ALT button.
++static int raw_key()
++{
++#if defined(CAMERA_sx620hs)
++    return conf.alt_mode_button != KEY_WIFI ? KEY_WIFI : KEY_VIDEO;
++#else
++    return conf.alt_mode_button != KEY_DISPLAY ? KEY_DISPLAY : 0;
++#endif
++}
++
++static const char *raw_key_hint()
+ {
+-    return conf.alt_mode_button != KEY_DISPLAY;
++#if defined(CAMERA_sx620hs)
++    return raw_key() == KEY_WIFI ? "  WIFI raw" : "  VIDEO raw";
++#else
++    return raw_key() ? "  DISP raw" : "";
++#endif
+ }
+ 
+ void film_picker_draw(int force_redraw)
+@@ -1073,7 +1096,7 @@
+     draw_string(bx, y+104, raw_text(), value);
+ 
+     // key hints
+-    sprintf(buf, "<> film  ^v grain  SET size%s", raw_key_free() ? "  DISP raw" : "");
++    sprintf(buf, "<> film  ^v grain  SET size%s", raw_key_hint());
+     draw_string_justified(ix, y+122, buf, label, 0, iw, TEXT_CENTER);
+ }
+ 
+@@ -1095,7 +1118,7 @@
+         conf.film_grain_size = (grain_size() + 1) % 3 + 1;
+         return 1;
+     }
+-    if (raw_key_free() && kbd_is_key_clicked(KEY_DISPLAY))
++    if (raw_key() && kbd_is_key_clicked(raw_key()))
+     {
+         gui_film_raw_enum(1, 0);
+         return 1;
+diff -ruN a/core/gui.c b/core/gui.c
+--- a/core/gui.c	2026-12-27 09:36:15.844232893 +0100
++++ b/core/gui.c	2026-12-27 09:36:15.855173891 +0100
+@@ -2221,7 +2221,11 @@
+     MENU_ITEM   (0x5c,(int)"Blink light while developing",  MENUITEM_BOOL,          &conf.film_dev_screen, 0 ),
+     MENU_ITEM   (0x0 ,(int)"",                              MENUITEM_SEPARATOR,     0, 0 ),
+     MENU_ITEM   (0x20,(int)"All CHDK settings",             MENUITEM_SUBMENU,       &chdk_all_menu, 0 ),
++#if defined(CAMERA_sx620hs)
++    MENU_ITEM   (0x0 ,(int)"ALT button: quick film picker", MENUITEM_TEXT,          0, 0 ),
++#else
+     MENU_ITEM   (0x0 ,(int)"PRINT: quick film picker",      MENUITEM_TEXT,          0, 0 ),
++#endif
+     {0}
+ };
+ 
+@@ -2800,7 +2804,7 @@
+     gui_kbd_shortcuts();
+     if (camera_info.state.is_shutter_half_press) return 0;
+ 
+-    // Film picker owns the arrows, SET and DISP in record mode
++    // Film picker owns the arrows, SET and the RAW key (DISP, or WiFi/Video on the SX620 HS) in record mode
+     if (film_picker_kbd()) return 0;
+ 
+     int reset_helper = 0;
+diff -ruN a/film-tools/host/build.sh b/film-tools/host/build.sh
+--- a/film-tools/host/build.sh	2026-12-27 09:36:21.068422278 +0100
++++ b/film-tools/host/build.sh	2026-12-27 09:36:15.865205422 +0100
+@@ -3,6 +3,7 @@
+ # #includes resolve to the stand-ins here rather than the real CHDK headers.
+ #   preview     - film looks on a simulated A570 raw frame
+ #   ui_preview  - picker / badge / developing card rendered at screen size
++# SX620 HS frame: EXTRA_CFLAGS="-DCAM_SENSOR_BITS_PER_PIXEL=12 -DHOST_SX620HS" film-tools/host/build.sh /tmp/filmprev
+ set -e
+ here=$(cd "$(dirname "$0")" && pwd)
+ root="$here/../.."
+@@ -10,7 +11,7 @@
+ mkdir -p "$out/src"
+ cp "$here"/*.h "$here"/*.c "$out/src/"
+ cp "$root/core/film.c" "$root/core/film.h" "$root/lib/font/font_8x16_uni.h" "$out/src/"
+-sed -i '' 's|"../../core/film.h"|"film.h"|' "$out/src/preview.c"
++sed -i.bak 's|"../../core/film.h"|"film.h"|' "$out/src/preview.c" && rm -f "$out/src/preview.c.bak"
+ cd "$out/src"
+ cc -O2 -Wall -Wextra $EXTRA_CFLAGS -DFILM_HOST_PREVIEW -I. -o "$out/preview" preview.c film.c host_draw.c
+ cc -O2 -Wall -Wextra $EXTRA_CFLAGS -DFILM_HOST_PREVIEW -I. -o "$out/ui_preview" ui_preview.c film.c host_draw.c
+diff -ruN a/film-tools/host/preview.c b/film-tools/host/preview.c
+--- a/film-tools/host/preview.c	2026-12-27 09:36:15.844464441 +0100
++++ b/film-tools/host/preview.c	2026-12-27 09:36:15.858579197 +0100
+@@ -35,7 +35,17 @@
+ }
+ 
+ // A570 geometry (platform/a570/platform_camera.h)
+-#if CAM_SENSOR_BITS_PER_PIXEL == 12
++#if CAM_SENSOR_BITS_PER_PIXEL == 12 && defined(HOST_SX620HS)
++// SX620 HS geometry (platform/sx620hs/platform_camera.h); levels are the CHDK defaults for 12 bit
++#define ROWPIX  5344
++#define ROWS    3950
++#define AX1 88
++#define AY1 16
++#define AX2 5344
++#define AY2 3950
++#define BLACK   127
++#define WHITE   4095
++#elif CAM_SENSOR_BITS_PER_PIXEL == 12
+ // SX240 HS geometry (platform/sx240hs/platform_camera.h); levels are the CHDK defaults for 12 bit
+ #define ROWPIX  4176
+ #define ROWS    3060
