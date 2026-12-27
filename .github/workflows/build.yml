@@ -1,0 +1,38 @@
+name: Build chdk-film SX620 HS 100b
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Recuperer le depot
+        uses: actions/checkout@v4
+
+      - name: Installer le compilateur ARM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gcc-arm-none-eabi binutils-arm-none-eabi zip rsync
+          arm-none-eabi-gcc --version
+
+      - name: Appliquer les modifications SX620 HS
+        run: patch -p1 < chdk-film-sx620hs.patch
+
+      - name: Compiler (firmware 100b)
+        run: |
+          mkdir -p bin
+          make PLATFORM=sx620hs PLATFORMSUB=100b fir
+
+      - name: Rassembler les fichiers pour la carte
+        run: |
+          mkdir -p out
+          cp bin/DISKBOOT.BIN out/
+          rsync -r --exclude Makefile --exclude 'logo*.dat' --exclude '.git*' --exclude '*.CFG' CHDK/ out/CHDK/
+          ls -la out
+
+      - name: Publier le resultat
+        uses: actions/upload-artifact@v4
+        with:
+          name: chdk-film-sx620hs-100b
+          path: out
