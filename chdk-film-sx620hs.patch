@@ -1,7 +1,7 @@
 diff -ruN a/README.md b/README.md
 --- a/README.md	2026-12-27 09:36:15.844512870 +0100
-+++ b/README.md	2026-12-27 20:02:07.995320503 +0100
-@@ -25,6 +25,36 @@
++++ b/README.md	2026-12-29 08:15:48.652656914 +0100
+@@ -25,6 +25,40 @@
  
  All the films have been fine-tuned and slightly modified.
  
@@ -35,13 +35,26 @@ diff -ruN a/README.md b/README.md
 +which are based on Pat David's G'MIC film emulation work. The fits are approximations of those
 +looks, not measurements of real film.
 +
++### Fitted Fuji looks and the colour matrix
++
++Some stocks carry an optional colour matrix (`mix`) and per-channel tone knots (`knot`) on top of the basic curve. Fuji Classic Chrome, Pro Neg Std and Pro Neg Hi were fitted to the X-Trans III LUTs of Film-Luts (average error about 4 % in perceptual space, greys neutral within 1 %); they are approximations. The three Cinema looks are tuned by eye. Spektrafilm (Andrea Volpato, CC BY-SA 4.0) was reviewed but no data from it is used.
++
  ## Film stocks
  
  | Stock | Look |
+@@ -75,6 +109,8 @@
+ 
+ - **FILM**: Film stock, Grain (`auto` uses the film's own amount), Grain size, Vignette (`Auto` = only films that have one)
+ - **CAPTURE**: Save RAW (Off / DNG / CRW); Auto camera colour (sets Canon *My Colors* to suit the film, e.g. B/W for Tri-X. Use **P** mode: Auto ignores My Colors)
++- **DNG white balance**: *Auto* (default on the SX620 HS) measures the white balance from the raw data so the DNG opens without a colour cast; *Camera* uses the value reported by the camera.
++- **SX620 HS picker keys**: left/right = all films, ZOOM lever = jump to the previous/next favourite, VIDEO (or PLAY if ALT is WiFi) = add/remove the star, WIFI = RAW. Favourites are never a mode, so the camera always starts on all films.
+ - **SCREEN**: Film badge (film, grain, RAW, battery and free card space in one pill at the top; replaces CHDK's separate battery/space/RAW indicators), Blink light while developing
+ - **All CHDK settings**: the full stock CHDK menu
+ 
 diff -ruN a/core/conf.c b/core/conf.c
 --- a/core/conf.c	2026-12-27 09:36:15.844123354 +0100
-+++ b/core/conf.c	2026-12-27 20:02:07.983029482 +0100
-@@ -552,9 +552,15 @@
++++ b/core/conf.c	2026-12-29 08:15:48.647436641 +0100
+@@ -552,9 +552,18 @@
      CONF_INFO(272, conf.film_grain_size,                        CONF_DEF_VALUE, i:0),
      CONF_INFO(273, conf.film_vignette,                          CONF_DEF_VALUE, i:1),
      CONF_INFO(274, conf.film_osd,                               CONF_DEF_VALUE, i:1),
@@ -54,13 +67,16 @@ diff -ruN a/core/conf.c b/core/conf.c
      CONF_INFO(277, conf.film_layout,                            CONF_DEF_VALUE, i:0),
 +    CONF_INFO(278, conf.film_fav,                               CONF_DEF_VALUE, i:0),
 +    CONF_INFO(279, conf.film_fav_only,                          CONF_DEF_VALUE, i:0),
++    CONF_INFO(282, conf.film_fav2,                              CONF_DEF_VALUE, i:0),
++    CONF_INFO(281, conf.film_dng_wb,                            CONF_DEF_VALUE, i:1),
++    CONF_INFO(280, conf.film_grain_max,                         CONF_DEF_VALUE, i:0),
  
      CONF_INFO(999, conf.script_allow_lua_native_calls,          CONF_DEF_VALUE, i:0),
  
 diff -ruN a/core/film.c b/core/film.c
 --- a/core/film.c	2026-12-27 09:36:15.844034721 +0100
-+++ b/core/film.c	2026-12-27 20:02:07.977913611 +0100
-@@ -60,16 +60,30 @@
++++ b/core/film.c	2026-12-29 08:15:48.644000849 +0100
+@@ -60,16 +60,40 @@
      { "Velvia 50", "VELVIA", "Vivid slide film, deep contrast", MC_POSITIVE, Q(1.300), Q(0.280), Q(0.012), Q(0.988), { Q(-0.004), Q(-0.006), Q(0.012) }, { Q(0.006), Q(0.000), Q(-0.006) }, 1, 0, Q(0.10) },
      { "Ektachrome E100", "E100", "Clean slide film, cool blues", MC_OFF, Q(1.120), Q(0.200), Q(0.012), Q(0.988), { Q(-0.006), Q(0.000), Q(0.016) }, { Q(-0.004), Q(0.002), Q(0.012) }, 1, 0, 0 },
      { "Cinestill 800T", "800T", "Tungsten night film, teal shadows", MC_OFF, Q(1.000), Q(0.140), Q(0.032), Q(0.973), { Q(-0.012), Q(0.010), Q(0.030) }, { Q(0.012), Q(0.000), Q(-0.004) }, 6, 1, 0 },
@@ -79,59 +95,118 @@ diff -ruN a/core/film.c b/core/film.c
      { "Last Summer Roll", "SUMMER",  "Warm summer negative, green-tinged shadows", MC_OFF,    Q(1.10),  Q(0.20),  Q(0.030), Q(0.975), { Q(-0.004), Q(0.010), Q(0.004) },  { Q(0.028),  Q(0.014), Q(-0.024) }, 4, 0, 0 },
      { "Classic Neg DR400","CNEG400", "Rich colour negative, green shadows",      MC_OFF,      Q(1.22),  Q(0.18),  Q(0.020), Q(0.970), { Q(-0.010), Q(0.016), Q(0.004) },  { Q(0.006),  Q(0.008), Q(-0.004) }, 3, 0, 0 },
 +    { "Delta 100", "DELTA100", "Fine, clean black & white", MC_BW, Q(0.00), Q(0.230), Q(0.008), Q(1.000), { 0, 0, 0 }, { 0, 0, 0 }, 2, 0, 0 },
-+    { "Delta 400", "DELTA400", "Neutral black & white, medium grain", MC_BW, Q(0.00), Q(0.269), Q(0.000), Q(0.987), { 0, 0, 0 }, { 0, 0, 0 }, 5, 1, 0 },
-+    { "Delta 3200", "DELTA3200", "Punchy black & white, very coarse grain", MC_BW, Q(0.00), Q(0.400), Q(0.053), Q(0.984), { 0, 0, 0 }, { 0, 0, 0 }, 7, 2, 0 },
 +    { "FP4 Plus 125", "FP4", "Classic fine-grain black & white", MC_BW, Q(0.00), Q(0.272), Q(0.066), Q(1.000), { 0, 0, 0 }, { 0, 0, 0 }, 2, 0, 0 },
 +    { "Acros 100", "ACROS", "Smooth, extra fine black & white", MC_BW, Q(0.00), Q(0.259), Q(0.000), Q(0.943), { 0, 0, 0 }, { 0, 0, 0 }, 1, 0, 0 },
 +    { "CineStill 50D", "50D", "Muted daylight cinema negative", MC_OFF, Q(0.77), Q(0.191), Q(0.075), Q(1.000), { 0, 0, 0 }, { 0, 0, 0 }, 1, 0, 0 },
 +    { "Agfa Vista 100", "VISTA100", "Vivid everyday colour, lifted blacks", MC_OFF, Q(1.40), Q(0.400), Q(0.042), Q(0.980), { 0, 0, 0 }, { 0, 0, 0 }, 3, 0, 0 },
-+    { "T-Max 400", "TMAX400", "Fine, smooth black & white", MC_BW, Q(0.00), Q(0.225), Q(0.019), Q(0.952), { Q(0.000), Q(0.000), Q(0.000) }, { Q(0.000), Q(0.000), Q(0.000) }, 4, 1, 0 },
-+    { "T-Max 3200", "TMAX3200", "Gritty high-speed black & white", MC_BW, Q(0.00), Q(0.333), Q(0.038), Q(0.982), { Q(0.000), Q(0.000), Q(0.000) }, { Q(0.000), Q(0.000), Q(0.000) }, 7, 2, 0 },
-+    { "Neopan 1600", "NEOPAN", "High-contrast fast black & white", MC_BW, Q(0.00), Q(0.400), Q(0.006), Q(1.000), { Q(0.000), Q(0.000), Q(0.000) }, { Q(0.000), Q(0.000), Q(0.000) }, 7, 2, 0 },
 +    { "Ilford XP2", "XP2", "Soft, smooth chromogenic black & white", MC_BW, Q(0.00), Q(0.138), Q(0.000), Q(0.917), { Q(0.000), Q(0.000), Q(0.000) }, { Q(0.000), Q(0.000), Q(0.000) }, 3, 0, 0 },
 +    { "Provia 100F", "PROVIA", "Neutral, accurate slide film", MC_OFF, Q(1.01), Q(0.275), Q(0.077), Q(0.997), { Q(-0.059), Q(-0.035), Q(-0.035) }, { Q(-0.023), Q(-0.061), Q(-0.053) }, 1, 0, 0 },
 +    { "Astia 100F", "ASTIA", "Soft, gentle slide film", MC_OFF, Q(0.99), Q(0.107), Q(0.036), Q(0.986), { Q(-0.013), Q(-0.023), Q(-0.021) }, { Q(-0.037), Q(-0.041), Q(-0.049) }, 1, 0, 0 },
 +    { "Velvia 100", "VELVIA100", "Strong contrast slide film", MC_OFF, Q(1.08), Q(0.371), Q(0.018), Q(0.974), { Q(0.007), Q(0.011), Q(0.024) }, { Q(0.004), Q(0.002), Q(-0.004) }, 1, 0, 0 },
++    { "Night Flash CCD", "CCD", "Warm glow, rich colour, dark corners", MC_OFF, Q(1.30), Q(0.240), Q(0.045), Q(1.000), { Q(0.010), Q(0.000), Q(-0.010) }, { Q(0.015), Q(0.000), Q(-0.020) }, 2, 0, Q(0.25) },
++    { "Japan Travel", "JAPAN", "Fresh greens, cool shadows, crisp daylight", MC_OFF, Q(1.05), Q(0.220), Q(0.035), Q(0.975), { Q(-0.018), Q(0.020), Q(0.012) }, { Q(0.010), Q(0.004), Q(-0.008) }, 2, 0, Q(0.06) },
++    { "Warm Portrait", "WARMPORT", "Warm skin, glowing indoor light", MC_OFF, Q(1.05), Q(0.160), Q(0.045), Q(0.965), { Q(0.018), Q(0.007), Q(-0.006) }, { Q(0.030), Q(0.010), Q(-0.030) }, 1, 0, Q(0.08) },
++    { "Fuji Classic Chrome", "CLASSCHR", "Muted colour, deep shadows, documentary", MC_OFF, Q(0.993), Q(0.384), Q(0.063), Q(0.934), { 0, 0, 0 }, { 0, 0, 0 }, 2, 0, Q(0.05),
++      { Q(-0.051), Q(0.15), Q(0.113), Q(0.219), Q(0.075), Q(0.038) },
++      { { Q(-0.032), Q(-0.05), Q(0.027), Q(0.076), Q(0.048), Q(0.027), Q(0.065) }, { Q(-0.044), Q(-0.034), Q(0.044), Q(0.077), Q(0.054), Q(-0.001), Q(0.079) }, { Q(-0.047), Q(-0.039), Q(0.036), Q(0.085), Q(0.055), Q(0.032), Q(0.044) } } },
++    { "Fuji Pro Neg Std", "PRONEGS", "Soft Fuji portrait colour, gentle contrast", MC_OFF, Q(1.022), Q(0.428), Q(0.064), Q(0.903), { 0, 0, 0 }, { 0, 0, 0 }, 1, 0, Q(0.05),
++      { Q(-0.037), Q(0.175), Q(0.093), Q(0.173), Q(0.073), Q(0.016) },
++      { { Q(-0.05), Q(-0.003), Q(0.056), Q(0.077), Q(0.056), Q(0.038), Q(0.143) }, { Q(-0.058), Q(0.015), Q(0.065), Q(0.08), Q(0.048), Q(0.011), Q(0.15) }, { Q(-0.053), Q(0.004), Q(0.066), Q(0.078), Q(0.055), Q(0.048), Q(0.135) } } },
++    { "Fuji Pro Neg Hi", "PRONEGH", "Fuji portrait colour, a bit more punch", MC_OFF, Q(0.991), Q(0.407), Q(0.063), Q(0.911), { 0, 0, 0 }, { 0, 0, 0 }, 1, 0, Q(0.05),
++      { Q(-0.061), Q(0.165), Q(0.097), Q(0.159), Q(0.063), Q(-0.008) },
++      { { Q(-0.036), Q(-0.049), Q(0.044), Q(0.068), Q(0.057), Q(0.047), Q(0.132) }, { Q(-0.06), Q(-0.025), Q(0.054), Q(0.073), Q(0.048), Q(0.014), Q(0.149) }, { Q(-0.047), Q(-0.038), Q(0.06), Q(0.075), Q(0.056), Q(0.054), Q(0.109) } } },
++    { "Cinema Teal Orange", "TEALORNG", "Blockbuster grade, teal shadows, warm skin", MC_OFF, Q(1.05), Q(0.320), Q(0.030), Q(0.970), { Q(-0.040), Q(0.015), Q(0.045) }, { Q(0.055), Q(0.005), Q(-0.055) }, 1, 0, Q(0.10) },
++    { "Cinema Eterna", "ETERNA", "Soft, muted, film-for-cinema feel", MC_OFF, Q(0.80), Q(0.100), Q(0.050), Q(0.950), { Q(-0.010), Q(0.012), Q(0.010) }, { Q(0.005), Q(0.005), Q(-0.010) }, 1, 0, Q(0.08) },
++    { "Cinema Tungsten 500T", "VISION3", "Warm night-street cinema, cool shadows", MC_OFF, Q(1.00), Q(0.220), Q(0.040), Q(0.970), { Q(-0.015), Q(0.000), Q(0.030) }, { Q(0.035), Q(0.005), Q(-0.045) }, 2, 0, Q(0.12) },
  };
  
  const int film_stock_count = sizeof(film_stocks)/sizeof(film_stocks[0]);
-@@ -128,6 +142,35 @@
+@@ -107,7 +131,13 @@
+ 
+ static int grain_amount()
+ {
+-    if (conf.film_grain == FILM_GRAIN_STOCK) return current_stock()->grain;
++    if (conf.film_grain == FILM_GRAIN_STOCK)
++    {
++        int a = current_stock()->grain;
++        // "Grain cap" limits the stock's own grain, so every film can be kept fine
++        if (conf.film_grain_max > 0 && a > conf.film_grain_max) a = conf.film_grain_max;
++        return a;
++    }
+     return conf.film_grain - 1;     // 1 = off -> 0
+ }
+ 
+@@ -128,6 +158,42 @@
      film_settings_changed();
  }
  
 +// Favourites: bit i of conf.film_fav marks film_stocks[i]. "Off" (0) is always reachable.
-+// 32 stocks at most, one bit each.
-+static int is_fav(int i) { return i == 0 || ((conf.film_fav >> i) & 1); }
++// 63 stocks at most, one bit each (film_fav = 0..31, film_fav2 = 32..63).
++static int fav_get(int i) { return i >= 1 && i < 64 && (((i < 32 ? conf.film_fav : conf.film_fav2) >> (i & 31)) & 1); }
++static void fav_toggle(int i)
++{
++    if (i < 1 || i >= 64) return;
++    if (i < 32) conf.film_fav ^= (1 << i); else conf.film_fav2 ^= (1 << (i & 31));
++}
++static int is_fav(int i) { return i == 0 || fav_get(i); }
 +
 +static int fav_count(void)
 +{
 +    int i, n = 0;
-+    for (i = 1; i < film_stock_count && i < 32; i++)
-+        if ((conf.film_fav >> i) & 1) n++;
++    for (i = 1; i < film_stock_count && i < 64; i++)
++        if (fav_get(i)) n++;
 +    return n;
 +}
 +
-+// Move to the next / previous stock; in favourites mode skip the others (falls back to all if none are marked)
++// Left / right always walk through every film
 +static void step_stock(int dir)
 +{
++    set_stock(conf.film_stock + dir);
++}
++
++// Zoom lever: jump straight to the next / previous favourite (nothing happens if none is marked)
++static void fav_jump(int dir)
++{
 +    int i = conf.film_stock, n = film_stock_count, k;
-+    if (conf.film_fav_only && fav_count() > 0)
++    if (fav_count() == 0) return;
++    for (k = 0; k < n; k++)
 +    {
-+        for (k = 0; k < n; k++)
-+        {
-+            i = (i + dir + n) % n;
-+            if (is_fav(i)) break;
-+        }
-+        set_stock(i);
++        i = (i + dir + n) % n;
++        if (i > 0 && is_fav(i)) { set_stock(i); return; }
 +    }
-+    else
-+        set_stock(i + dir);
 +}
 +
  static void set_grain(int amount)
  {
      if (amount < 0) amount = 0;
-@@ -336,6 +379,14 @@
+@@ -175,6 +241,17 @@
+     return (v < lo) ? lo : (v > hi) ? hi : v;
+ }
+ 
++// Piecewise-linear correction through 7 knots (positions in Q12), used by the fitted looks
++static int knot_add(const short *k, int v)
++{
++    static const short pos[7] = { 0, 614, 1229, 2048, 2867, 3482, 4096 };
++    int i;
++    for (i = 0; i < 6; i++)
++        if (v <= pos[i+1])
++            return k[i] + (((k[i+1] - k[i]) * (v - pos[i])) / (pos[i+1] - pos[i]));
++    return k[6];
++}
++
+ static int build_luts(int range)
+ {
+     const film_stock_t *s = current_stock();
+@@ -209,7 +286,7 @@
+ 
+         for (c = 0; c < 3; c++)
+         {
+-            int vc = v + ((s->shadow[c] * sh) >> 12) + ((s->highlight[c] * hi) >> 12);
++            int vc = v + ((s->shadow[c] * sh) >> 12) + ((s->highlight[c] * hi) >> 12) + knot_add(s->knot[c], v);
+             vc = clamp(vc, 0, ONE);
+             // perceptual -> linear
+             lut[c*LUT_SIZE + x] = (((vc * vc) >> 12) * range) >> 12;
+@@ -336,6 +413,14 @@
  
  #if defined(CAMERA_sx240hs)
  static void dev_led_set(int on) { camera_set_led(0, on, 0); }    // power LED
@@ -146,7 +221,7 @@ diff -ruN a/core/film.c b/core/film.c
  #else
  static void dev_led_set(int on) { debug_led(on); }
  #endif
-@@ -349,8 +400,8 @@
+@@ -349,8 +434,8 @@
      dev_led_was_on = (*(volatile long*)DEV_LED_REG == DEV_LED_ON);
  #elif defined(CAMERA_sx240hs)
      dev_led_was_on = 1;        // power LED is normally lit
@@ -157,7 +232,35 @@ diff -ruN a/core/film.c b/core/film.c
  #else
      dev_led_was_on = 0;
  #endif
-@@ -885,6 +936,7 @@
+@@ -512,6 +597,8 @@
+ 
+     unsigned short *lR = lut, *lG = lut + LUT_SIZE, *lB = lut + 2*LUT_SIZE;
+     int sat = s->saturation;
++    const short *mx = s->mix;
++    int use_mix = mx[0] || mx[1] || mx[2] || mx[3] || mx[4] || mx[5];
+ 
+     for (y = y0; y < y1; y += 2)
+     {
+@@ -567,6 +654,18 @@
+                     B  = L + (((B  - L) * sat) >> 12);
+                 }
+ 
++                if (use_mix)
++                {
++                    int G = (G1 + G2) >> 1;
++                    int nR = R + ((mx[0] * (G - R) + mx[1] * (B - R)) >> 12);
++                    int dG = (mx[2] * (R - G) + mx[3] * (B - G)) >> 12;
++                    int nB = B + ((mx[4] * (R - B) + mx[5] * (G - B)) >> 12);
++                    R = nR < 0 ? 0 : nR; B = nB < 0 ? 0 : nB;
++                    G1 += dG; G2 += dG;
++                    if (G1 < 0) G1 = 0;
++                    if (G2 < 0) G2 = 0;
++                }
++
+                 if (amount > 0)
+                 {
+                     int n = noise();
+@@ -885,6 +984,7 @@
  
  static int canon_menu_open(void);
  static int pill_valid;
@@ -165,7 +268,7 @@ diff -ruN a/core/film.c b/core/film.c
  
  void film_draw_osd(int is_osd_edit)
  {
-@@ -920,6 +972,7 @@
+@@ -920,6 +1020,7 @@
  #endif
  #endif
      apply_camera_colors();
@@ -173,7 +276,7 @@ diff -ruN a/core/film.c b/core/film.c
  
      if (!conf.film_osd || canon_menu_open())
      {
-@@ -939,7 +992,13 @@
+@@ -939,7 +1040,13 @@
      if (conf.film_stock && amount > 0) sprintf(grain, " G%d", amount);
      const char *raw = conf.save_raw ? (conf.dng_raw ? " DNG" : " CRW") : "";
  
@@ -187,7 +290,7 @@ diff -ruN a/core/film.c b/core/film.c
      sprintf(batt, "%d%%", bp);
      unsigned mb = GetFreeCardSpaceKb() >> 10;
      if (mb >= 1024) sprintf(space, " %d.%dG", mb >> 10, ((mb & 1023) * 10) >> 10);
-@@ -961,7 +1020,7 @@
+@@ -961,7 +1068,7 @@
      if (full)
      {
          draw_rectangle(x, y, x + w, y + h + 3, MAKE_COLOR(COLOR_BLACK, COLOR_GREY_DK), RECT_BORDER1|DRAW_FILLED|RECT_ROUND_CORNERS);
@@ -196,7 +299,7 @@ diff -ruN a/core/film.c b/core/film.c
          strcpy(last_key, key);
          pill_valid = 1;
      }
-@@ -976,17 +1035,41 @@
+@@ -976,17 +1083,43 @@
  //-------------------------------------------------------------------
  // Film picker: what the ALT button shows in record mode.
  //
@@ -229,24 +332,26 @@ diff -ruN a/core/film.c b/core/film.c
 +static const char *const stock_cat[] =
 +{
 +    "", "COLOUR NEG", "COLOUR NEG", "COLOUR NEG", "COLOUR NEG", "SLIDE", "SLIDE", "CINEMA",
-+    "B&W", "B&W", "B&W", "CROSS", "SLIDE", "COLOUR NEG", "INSTANT", "COLOUR NEG", "COLOUR NEG", "COLOUR NEG",
-+    "B&W", "B&W", "B&W", "B&W", "B&W", "CINEMA", "COLOUR NEG",
-+    "B&W", "B&W", "B&W", "B&W", "SLIDE", "SLIDE", "SLIDE"
++    "B&W", "B&W", "B&W", "CROSS", "SLIDE", "COLOUR NEG", "INSTANT", "COLOUR NEG",
++    "COLOUR NEG", "COLOUR NEG", "B&W", "B&W", "B&W", "CINEMA", "COLOUR NEG", "B&W",
++    "SLIDE", "SLIDE", "SLIDE", "COMPACT", "TRAVEL", "PORTRAIT",
++    "FUJI", "FUJI", "FUJI", "CINEMA", "CINEMA", "CINEMA"
 +};
 +static const char *const stock_info[] =
 +{
 +    "", "ISO 400 - C-41", "ISO 100 - C-41", "ISO 200 - C-41", "ISO 400 - C-41", "ISO 50 - E-6", "ISO 100 - E-6", "ISO 800 - C-41",
-+    "ISO 400 - B&W", "ISO 400 - B&W", "ISO 100 - B&W", "Expired - cross-processed", "ISO 64 - K-14", "ISO 400 - C-41",
-+    "Instant film", "ISO 800 - C-41", "Colour negative", "Colour negative - DR400",
-+    "ISO 100 - B&W", "ISO 400 - B&W", "ISO 3200 - B&W", "ISO 125 - B&W", "ISO 100 - B&W", "ISO 50 - ECN-2 daylight", "ISO 100 - C-41",
-+    "ISO 400 - B&W", "ISO 3200 - B&W", "ISO 1600 - B&W", "ISO 400 - C-41 B&W", "ISO 100 - E-6", "ISO 100 - E-6", "ISO 100 - E-6"
++    "ISO 400 - B&W", "ISO 400 - B&W", "ISO 100 - B&W", "Expired - cross-processed", "ISO 64 - K-14", "ISO 400 - C-41", "Instant film", "ISO 800 - C-41",
++    "Colour negative", "Colour negative - DR400", "ISO 100 - B&W", "ISO 125 - B&W", "ISO 100 - B&W", "ISO 50 - ECN-2 daylight", "ISO 100 - C-41", "ISO 400 - C-41 B&W",
++    "ISO 100 - E-6", "ISO 100 - E-6", "ISO 100 - E-6", "Compact camera - flash night", "Tuned by eye - Fuji street feel", "Tuned by eye - indoor and people",
++    "Fitted to a Fuji X-Trans look", "Fitted to a Fuji X-Trans look", "Fitted to a Fuji X-Trans look",
++    "Tuned by eye - cinema", "Tuned by eye - cinema", "Tuned by eye - cinema"
 +};
 +#define STOCK_TEXT_COUNT ((int)(sizeof(stock_cat)/sizeof(stock_cat[0])))
 +
  // True while a Canon menu (MENU or FUNC.SET) is on screen: CHDK must leave the screen to Canon then
  #ifdef FILM_HOST_PREVIEW
  static int canon_menu_open(void) { return 0; }
-@@ -1006,75 +1089,155 @@
+@@ -1006,75 +1139,174 @@
          gui_set_need_restore();     // erase what CHDK drew; Canon's menu takes the screen
      was_open = open;
  #endif
@@ -274,15 +379,33 @@ diff -ruN a/core/film.c b/core/film.c
  {
 -    static int last_sig = -1, ticks = 0;
 -    int sig = (conf.film_stock << 16) | (conf.film_grain << 8) | (conf.film_grain_size << 4) | (conf.save_raw << 1) | conf.dng_raw;
--
--    // Redraw on change, on request, and now and then in case Canon's OSD drew over us
--    if (!force_redraw && sig == last_sig && (++ticks & 31))
--        return;
--    last_sig = sig;
 +#if defined(CAMERA_sx620hs)
 +    return raw_key() == KEY_WIFI ? "  WIFI raw" : "  VIDEO raw";
 +#else
 +    return raw_key() ? "  DISP raw" : "";
++#endif
++}
+ 
+-    // Redraw on change, on request, and now and then in case Canon's OSD drew over us
+-    if (!force_redraw && sig == last_sig && (++ticks & 31))
+-        return;
+-    last_sig = sig;
++// Key that marks / unmarks the current film as a favourite (free key next to the RAW key)
++static int fav_key()
++{
++#if defined(CAMERA_sx620hs)
++    return raw_key() == KEY_WIFI ? KEY_VIDEO : KEY_PLAYBACK;
++#else
++    return 0;
++#endif
++}
++
++static const char *fav_key_name()
++{
++#if defined(CAMERA_sx620hs)
++    return raw_key() == KEY_WIFI ? "VIDEO" : "PLAY";
++#else
++    return "-";
 +#endif
 +}
  
@@ -408,8 +531,8 @@ diff -ruN a/core/film.c b/core/film.c
 +        last_stock = stock;
 +    }
 +
-+    int fav = (stock > 0 && stock < 32) ? ((conf.film_fav >> stock) & 1) : 0;
-+    int favonly = conf.film_fav_only && fav_count() > 0;
++    int fav = fav_get(stock);
++    int favonly = 0;
 +    if (stock != last_fav_stock || fav != last_fav || favonly != last_favonly)
 +    {
 +        // position on the right: among the favourites when that mode is on, otherwise among all films
@@ -417,14 +540,14 @@ diff -ruN a/core/film.c b/core/film.c
 +        if (favonly)
 +        {
 +            pos = 0; tot = fav_count();
-+            for (i = 1; i <= stock && i < 32; i++) pos += (conf.film_fav >> i) & 1;
++            for (i = 1; i <= stock && i < 64; i++) pos += fav_get(i);
 +        }
 +        if (!stock) strcpy(buf, "OFF");
 +        else sprintf(buf, favonly ? "FAV %d/%d" : "%02d / %02d", pos, tot);
 +        draw_string_justified(ix + iw - 10*FONT_WIDTH, hy, buf, favonly ? accent : faint, 0, 10*FONT_WIDTH, TEXT_RIGHT|TEXT_FILL);
 +        // star next to the film name, in the free cell before the ">" arrow
 +        draw_string(ix + iw - 2*FONT_WIDTH, ny + FONT_HEIGHT/2, fav ? "*" : " ", accent);
-+        sprintf(buf, "ZOOM+ star  ZOOM- %s", favonly ? "show all" : "favs only");
++        sprintf(buf, "%s star  ZOOM jump favs", fav_key_name());
 +        draw_string_justified(ix, fy2, buf, dim, 0, iw, TEXT_CENTER|TEXT_FILL);
 +        last_fav_stock = stock;
 +        last_fav = fav;
@@ -455,7 +578,7 @@ diff -ruN a/core/film.c b/core/film.c
  }
  
  int film_picker_kbd(void)
-@@ -1084,18 +1247,29 @@
+@@ -1084,18 +1316,25 @@
  
      switch (kbd_get_autoclicked_key())
      {
@@ -467,17 +590,13 @@ diff -ruN a/core/film.c b/core/film.c
      case KEY_DOWN:  set_grain(grain_amount() - 1);  return 1;
      }
  
-+    if (kbd_is_key_clicked(KEY_ZOOM_IN))
++    if (fav_key() && kbd_is_key_clicked(fav_key()))
 +    {
-+        if (conf.film_stock > 0 && conf.film_stock < 32)
-+            conf.film_fav ^= (1 << conf.film_stock);
++        fav_toggle(conf.film_stock);
 +        return 1;
 +    }
-+    if (kbd_is_key_clicked(KEY_ZOOM_OUT))
-+    {
-+        conf.film_fav_only = !conf.film_fav_only;
-+        return 1;
-+    }
++    if (kbd_is_key_clicked(KEY_ZOOM_IN))  { fav_jump(1);  return 1; }
++    if (kbd_is_key_clicked(KEY_ZOOM_OUT)) { fav_jump(-1); return 1; }
      if (kbd_is_key_clicked(KEY_SET))
      {
          conf.film_grain_size = (grain_size() + 1) % 3 + 1;
@@ -488,10 +607,72 @@ diff -ruN a/core/film.c b/core/film.c
      {
          gui_film_raw_enum(1, 0);
          return 1;
+@@ -1120,6 +1359,17 @@
+     return grain_text();
+ }
+ 
++// Highest grain a film may use on its own: No cap, 1..10 (a grain you set by hand is not limited)
++const char* gui_film_grain_cap_enum(int change, __attribute__ ((unused))int arg)
++{
++    static char buf[8];
++    gui_enum_value_change(&conf.film_grain_max, change, 11);
++    if (change) film_settings_changed();
++    if (conf.film_grain_max == 0) return "No cap";
++    sprintf(buf, "%d", conf.film_grain_max);
++    return buf;
++}
++
+ const char* gui_film_grain_size_enum(int change, __attribute__ ((unused))int arg)
+ {
+     static char buf[20];
+@@ -1142,6 +1392,13 @@
+ }
+ 
+ // RAW: Off / DNG / CRW maps onto the existing save_raw + dng_raw settings
++const char* gui_film_dngwb_enum(int change, __attribute__ ((unused))int arg)
++{
++    static const char *names[] = { "Camera", "Auto" };
++    gui_enum_value_change(&conf.film_dng_wb, change, 2);
++    return names[conf.film_dng_wb ? 1 : 0];
++}
++
+ const char* gui_film_raw_enum(int change, __attribute__ ((unused))int arg)
+ {
+     int v = !conf.save_raw ? 0 : conf.dng_raw ? 1 : 2;
+diff -ruN a/core/film.h b/core/film.h
+--- a/core/film.h	2026-12-28 08:30:35.980981994 +0100
++++ b/core/film.h	2026-12-29 08:15:48.645881097 +0100
+@@ -23,6 +23,8 @@
+     short grain;            // default grain amount 0..10
+     short grain_size;       // default grain size 0..2 (fine/medium/coarse)
+     short vignette;         // Q12 corner falloff per axis, 0 = none
++    short mix[6];           // optional colour matrix (Q12, all 0 = off): R<-(G,B), G<-(R,B), B<-(R,G) weights, rows keep greys neutral
++    short knot[3][7];       // optional per-channel tone correction (Q12 added to the curve) at v = 0, .15, .3, .5, .7, .85, 1
+ } film_stock_t;
+ 
+ extern const film_stock_t film_stocks[];
+@@ -39,6 +41,8 @@
+ extern const char* gui_film_stock_enum(int change, int arg);
+ extern const char* gui_film_grain_enum(int change, int arg);
+ extern const char* gui_film_grain_size_enum(int change, int arg);
++extern const char* gui_film_grain_cap_enum(int change, int arg);
++extern const char* gui_film_dngwb_enum(int change, int arg);
+ extern const char* gui_film_raw_enum(int change, int arg);
+ extern const char* gui_film_vignette_enum(int change, int arg);
+ 
 diff -ruN a/core/gui.c b/core/gui.c
 --- a/core/gui.c	2026-12-27 09:36:15.844232893 +0100
-+++ b/core/gui.c	2026-12-27 20:02:07.988675262 +0100
-@@ -2221,7 +2221,11 @@
++++ b/core/gui.c	2026-12-29 08:15:48.649287358 +0100
+@@ -2212,6 +2212,8 @@
+     MENU_ITEM   (0x5f,(int)"Film stock",                    MENUITEM_ENUM,          gui_film_stock_enum, 0 ),
+     MENU_ITEM   (0x5f,(int)"Grain",                         MENUITEM_ENUM,          gui_film_grain_enum, 0 ),
+     MENU_ITEM   (0x5f,(int)"Grain size",                    MENUITEM_ENUM,          gui_film_grain_size_enum, 0 ),
++    MENU_ITEM   (0x5f,(int)"Grain cap (auto grain)",        MENUITEM_ENUM,          gui_film_grain_cap_enum, 0 ),
++    MENU_ITEM   (0x5f,(int)"DNG white balance",             MENUITEM_ENUM,          gui_film_dngwb_enum, 0 ),
+     MENU_ITEM   (0x5f,(int)"Vignette",                      MENUITEM_ENUM,          gui_film_vignette_enum, 0 ),
+     MENU_ITEM   (0x0 ,(int)"CAPTURE",                       MENUITEM_SEPARATOR,     0, 0 ),
+     MENU_ITEM   (0x24,(int)"Save RAW",                      MENUITEM_ENUM,          gui_film_raw_enum, 0 ),
+@@ -2221,7 +2223,11 @@
      MENU_ITEM   (0x5c,(int)"Blink light while developing",  MENUITEM_BOOL,          &conf.film_dev_screen, 0 ),
      MENU_ITEM   (0x0 ,(int)"",                              MENUITEM_SEPARATOR,     0, 0 ),
      MENU_ITEM   (0x20,(int)"All CHDK settings",             MENUITEM_SUBMENU,       &chdk_all_menu, 0 ),
@@ -503,7 +684,7 @@ diff -ruN a/core/gui.c b/core/gui.c
      {0}
  };
  
-@@ -2800,7 +2804,7 @@
+@@ -2800,7 +2806,7 @@
      gui_kbd_shortcuts();
      if (camera_info.state.is_shutter_half_press) return 0;
  
@@ -534,26 +715,29 @@ diff -ruN a/film-tools/host/build.sh b/film-tools/host/build.sh
  cc -O2 -Wall -Wextra $EXTRA_CFLAGS -DFILM_HOST_PREVIEW -I. -o "$out/ui_preview" ui_preview.c film.c host_draw.c
 diff -ruN a/film-tools/host/film_host.h b/film-tools/host/film_host.h
 --- a/film-tools/host/film_host.h	2026-12-27 19:23:26.405037447 +0100
-+++ b/film-tools/host/film_host.h	2026-12-27 20:02:08.004647073 +0100
++++ b/film-tools/host/film_host.h	2026-12-29 08:15:48.656333364 +0100
 @@ -29,7 +29,7 @@
  
  typedef struct
  {
 -    int film_stock, film_grain, film_grain_size, film_vignette, film_osd, film_camera_color, film_dev_screen;
-+    int film_stock, film_grain, film_grain_size, film_vignette, film_osd, film_camera_color, film_dev_screen, film_fav, film_fav_only;
++    int film_stock, film_grain, film_grain_size, film_vignette, film_osd, film_camera_color, film_dev_screen, film_fav, film_fav_only, film_grain_max, film_dng_wb, film_fav2;
      int save_raw, dng_raw;
      long alt_mode_button;
  } host_conf_t;
-@@ -57,6 +57,8 @@
+@@ -57,6 +57,11 @@
  #define KEY_RIGHT 4
  #define KEY_SET 5
  #define KEY_DISPLAY 11
 +#define KEY_ZOOM_IN 8
 +#define KEY_ZOOM_OUT 9
++#define KEY_WIFI 20
++#define KEY_VIDEO 21
++#define KEY_PLAYBACK 22
  
  // Drawing: implemented in host_draw.c onto a 360x240 canvas, same semantics as CHDK
  typedef int twoColors;
-@@ -71,6 +73,8 @@
+@@ -71,6 +76,8 @@
  #define COLOR_GREY_LT 4
  #define COLOR_WHITE 5
  #define COLOR_RED 6
@@ -614,13 +798,83 @@ diff -ruN a/film-tools/host/preview.c b/film-tools/host/preview.c
  #define ROWS    3060
 diff -ruN a/include/conf.h b/include/conf.h
 --- a/include/conf.h	2026-12-27 20:02:08.301832639 +0100
-+++ b/include/conf.h	2026-12-27 20:02:08.010836214 +0100
-@@ -476,6 +476,8 @@
++++ b/include/conf.h	2026-12-29 08:15:48.651123217 +0100
+@@ -476,6 +476,11 @@
      int film_camera_color;      // set Canon My Colors to match the stock
      int film_dev_screen;        // blink the Print LED while a shot is processed
      int film_layout;            // one-time screen layout migration done
 +    int film_fav;               // bit i set = film_stocks[i] is a favourite
-+    int film_fav_only;          // 1 = picker arrows only visit favourites
++    int film_fav_only;          // unused (kept so saved settings stay compatible)
++    int film_fav2;              // favourites for stocks 32..63
++    int film_dng_wb;            // 1 = DNG white balance measured from the raw data, 0 = camera value
++    int film_grain_max;         // 0 = no cap, 1..10 = highest grain the stock default may use
  
      // RAW EV Histogram
      int raw_ev_histo_enable;
+diff -ruN a/modules/dng.c b/modules/dng.c
+--- a/modules/dng.c	2026-12-29 08:06:49.635800422 +0100
++++ b/modules/dng.c	2026-12-29 08:15:48.654499226 +0100
+@@ -1262,6 +1262,55 @@
+ }
+ 
+ //-------------------------------------------------------------------
++// Auto white balance for the DNG (grey-world on the raw data, 12-bit packed layout).
++// Used when conf.film_dng_wb is on: the camera's own white balance value can be missing or wrong,
++// which gives a strong colour cast in raw converters.
++
++static unsigned dng_px12(char *base, unsigned x, unsigned y)
++{
++    unsigned char *a = (unsigned char*)base + y*camera_sensor.raw_rowlen + (x/4)*6;
++    switch (x%4) {
++        case 0: return ((unsigned)a[1] << 4) | (a[0] >> 4);
++        case 1: return ((unsigned)(a[0] & 0x0F) << 8) | a[3];
++        case 2: return ((unsigned)a[2] << 4) | (a[5] >> 4);
++        default: return ((unsigned)(a[5] & 0x0F) << 8) | a[4];
++    }
++}
++
++static void dng_auto_wb(char *rawadr)
++{
++    unsigned x, y, v, bl, sat;
++    unsigned long sr = 0, sg = 0, sb = 0, nr = 0, ng = 0, nb = 0;
++
++    if (!conf.film_dng_wb || !rawadr || camera_sensor.bits_per_pixel != 12)
++        return;
++
++    bl  = camera_sensor.black_level;
++    sat = camera_sensor.white_level - camera_sensor.white_level/16;   // skip clipped pixels
++
++    // RGGB: R at (even,even), B at (odd,odd), G elsewhere. One sample every 16 pixels.
++    for (y = 32; y + 32 < camera_sensor.raw_rows; y += 16)
++        for (x = 32; x + 32 < camera_sensor.raw_rowpix; x += 16)
++        {
++            v = dng_px12(rawadr, x, y);       if (v < sat && v > bl + 16) { sr += v - bl; nr++; }
++            v = dng_px12(rawadr, x+1, y);     if (v < sat && v > bl + 16) { sg += v - bl; ng++; }
++            v = dng_px12(rawadr, x+1, y+1);   if (v < sat && v > bl + 16) { sb += v - bl; nb++; }
++        }
++
++    if (nr < 100 || ng < 100 || nb < 100 || !sr || !sb)
++        return;
++
++    // channel means; AsShotNeutral = camera response of a neutral grey, normalised to G = 1
++    {
++        unsigned long mr = sr / nr, mg = sg / ng, mb = sb / nb;
++        if (!mg || !mr || !mb) return;
++        cam_AsShotNeutral[0] = (int)((mr * 1000) / mg); cam_AsShotNeutral[1] = 1000;
++        cam_AsShotNeutral[2] = 1000;                    cam_AsShotNeutral[3] = 1000;
++        cam_AsShotNeutral[4] = (int)((mb * 1000) / mg); cam_AsShotNeutral[5] = 1000;
++    }
++}
++
++//-------------------------------------------------------------------
+ // Write DNG header, thumbnail and data to file
+ 
+ 
+@@ -1269,6 +1318,7 @@
+ {
+     int fd;
+ 
++    dng_auto_wb(rawadr);
+     create_dng_header(conf.dng_version,0);
+ 
+     if (!dng_header_buf) {
