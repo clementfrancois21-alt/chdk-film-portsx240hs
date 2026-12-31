@@ -1,6 +1,6 @@
 diff -ruN a/README.md b/README.md
---- a/README.md	2026-12-27 09:36:15.844512870 +0100
-+++ b/README.md	2026-12-30 11:19:46.082486495 +0100
+--- a/README.md	2026-12-31 08:24:52.845016749 +0100
++++ b/README.md	2026-12-31 08:24:53.046938616 +0100
 @@ -25,29 +25,47 @@
  
  All the films have been fine-tuned and slightly modified.
@@ -82,8 +82,8 @@ diff -ruN a/README.md b/README.md
  - **All CHDK settings**: the full stock CHDK menu
  
 diff -ruN a/core/conf.c b/core/conf.c
---- a/core/conf.c	2026-12-27 09:36:15.844123354 +0100
-+++ b/core/conf.c	2026-12-30 14:11:59.384127813 +0100
+--- a/core/conf.c	2026-12-31 08:24:52.842160197 +0100
++++ b/core/conf.c	2026-12-31 08:24:52.848042184 +0100
 @@ -547,14 +547,30 @@
      CONF_INFO(268, conf.raw_ev_histo_ettr_pct,                  CONF_DEF_VALUE, i:1),  // .1% (Decimal * 10)
      CONF_INFO(269, conf.raw_ev_histo_save_for_image,            CONF_DEF_VALUE, i:0),
@@ -117,8 +117,8 @@ diff -ruN a/core/conf.c b/core/conf.c
      CONF_INFO(999, conf.script_allow_lua_native_calls,          CONF_DEF_VALUE, i:0),
  
 diff -ruN a/core/film.c b/core/film.c
---- a/core/film.c	2026-12-27 09:36:15.844034721 +0100
-+++ b/core/film.c	2026-12-30 20:34:41.856235362 +0100
+--- a/core/film.c	2026-12-31 08:24:52.841855367 +0100
++++ b/core/film.c	2026-12-31 08:24:52.847833729 +0100
 @@ -49,6 +49,9 @@
  
  static void film_cc_suspend(void);
@@ -970,8 +970,8 @@ diff -ruN a/core/film.c b/core/film.c
  {
      int v = !conf.save_raw ? 0 : conf.dng_raw ? 1 : 2;
 diff -ruN a/core/film.h b/core/film.h
---- a/core/film.h	2026-12-28 08:30:35.980981994 +0100
-+++ b/core/film.h	2026-12-30 14:11:59.372721507 +0100
+--- a/core/film.h	2026-12-31 08:24:52.842945670 +0100
++++ b/core/film.h	2026-12-31 08:24:52.930310453 +0100
 @@ -23,6 +23,8 @@
      short grain;            // default grain amount 0..10
      short grain_size;       // default grain size 0..2 (fine/medium/coarse)
@@ -1001,8 +1001,8 @@ diff -ruN a/core/film.h b/core/film.h
  extern const char* gui_film_vignette_enum(int change, int arg);
  
 diff -ruN a/core/gui.c b/core/gui.c
---- a/core/gui.c	2026-12-27 09:36:15.844232893 +0100
-+++ b/core/gui.c	2026-12-30 11:19:46.079213991 +0100
+--- a/core/gui.c	2026-12-31 08:24:52.842673601 +0100
++++ b/core/gui.c	2026-12-31 08:24:52.927354501 +0100
 @@ -2212,6 +2212,12 @@
      MENU_ITEM   (0x5f,(int)"Film stock",                    MENUITEM_ENUM,          gui_film_stock_enum, 0 ),
      MENU_ITEM   (0x5f,(int)"Grain",                         MENUITEM_ENUM,          gui_film_grain_enum, 0 ),
@@ -1037,38 +1037,9 @@ diff -ruN a/core/gui.c b/core/gui.c
      if (film_picker_kbd()) return 0;
  
      int reset_helper = 0;
-diff -ruN a/core/kbd_common.c b/core/kbd_common.c
---- a/core/kbd_common.c	2026-12-30 14:11:59.359713389 +0100
-+++ b/core/kbd_common.c	2026-12-30 14:11:59.378383779 +0100
-@@ -81,6 +81,7 @@
- #include "kbd_common.h"
- #include "conf.h"
- #include "usb_remote.h"
-+#include "film.h"
- // for draw_suspend
- #include "gui_draw.h"
- 
-@@ -236,6 +237,17 @@
-         }
- #endif
-     }
-+
-+#if defined(CAMERA_sx620hs)
-+    // Film roll finished: the camera does not see the full press, unless SET is held (emergency shot).
-+    // SET is hidden from the camera meanwhile. A bit set to 1 means "key released".
-+    if (!kbd_is_blocked() && camera_info.state.mode_rec && !camera_info.state.mode_video && film_roll_full())
-+    {
-+        if (!kbd_is_key_pressed(KEY_SET))
-+            physw_status[2] |= 0x00000010;      // KEY_SHOOT_FULL_ONLY
-+        physw_status[2] |= 0x00000800;          // KEY_SET
-+    }
-+#endif
-     return status;
- }
- #endif // KBD_CUSTOM_UPDATE_KEY_STATE
 diff -ruN a/film-tools/host/build.sh b/film-tools/host/build.sh
---- a/film-tools/host/build.sh	2026-12-27 09:36:21.068422278 +0100
-+++ b/film-tools/host/build.sh	2026-12-27 19:23:20.639022179 +0100
+--- a/film-tools/host/build.sh	2026-12-31 08:24:52.844682035 +0100
++++ b/film-tools/host/build.sh	2026-12-31 08:24:53.046108999 +0100
 @@ -3,6 +3,7 @@
  # #includes resolve to the stand-ins here rather than the real CHDK headers.
  #   preview     - film looks on a simulated A570 raw frame
@@ -1087,8 +1058,8 @@ diff -ruN a/film-tools/host/build.sh b/film-tools/host/build.sh
  cc -O2 -Wall -Wextra $EXTRA_CFLAGS -DFILM_HOST_PREVIEW -I. -o "$out/preview" preview.c film.c host_draw.c
  cc -O2 -Wall -Wextra $EXTRA_CFLAGS -DFILM_HOST_PREVIEW -I. -o "$out/ui_preview" ui_preview.c film.c host_draw.c
 diff -ruN a/film-tools/host/film_host.h b/film-tools/host/film_host.h
---- a/film-tools/host/film_host.h	2026-12-27 19:23:26.405037447 +0100
-+++ b/film-tools/host/film_host.h	2026-12-30 14:11:59.395238349 +0100
+--- a/film-tools/host/film_host.h	2026-12-31 08:24:52.844805498 +0100
++++ b/film-tools/host/film_host.h	2026-12-31 08:24:53.046489913 +0100
 @@ -23,13 +23,14 @@
  typedef struct
  {
@@ -1138,8 +1109,8 @@ diff -ruN a/film-tools/host/film_host.h b/film-tools/host/film_host.h
  #define TEXT_CENTER 1
  #define TEXT_RIGHT 2
 diff -ruN a/film-tools/host/host_draw.c b/film-tools/host/host_draw.c
---- a/film-tools/host/host_draw.c	2026-12-27 19:23:26.410192870 +0100
-+++ b/film-tools/host/host_draw.c	2026-12-30 14:11:59.399695837 +0100
+--- a/film-tools/host/host_draw.c	2026-12-31 08:24:52.844889860 +0100
++++ b/film-tools/host/host_draw.c	2026-12-31 08:24:53.046726915 +0100
 @@ -19,6 +19,7 @@
      { 200, 200, 206 },  // grey light
      { 240, 240, 240 },  // white
@@ -1170,8 +1141,8 @@ diff -ruN a/film-tools/host/host_draw.c b/film-tools/host/host_draw.c
 +void conf_save(void) {}
 +long kbd_is_key_pressed(long k) { (void)k; return 0; }
 diff -ruN a/film-tools/host/preview.c b/film-tools/host/preview.c
---- a/film-tools/host/preview.c	2026-12-27 09:36:15.844464441 +0100
-+++ b/film-tools/host/preview.c	2026-12-27 19:23:20.645367644 +0100
+--- a/film-tools/host/preview.c	2026-12-31 08:24:52.844532545 +0100
++++ b/film-tools/host/preview.c	2026-12-31 08:24:53.043354505 +0100
 @@ -35,7 +35,17 @@
  }
  
@@ -1192,8 +1163,8 @@ diff -ruN a/film-tools/host/preview.c b/film-tools/host/preview.c
  #define ROWPIX  4176
  #define ROWS    3060
 diff -ruN a/include/conf.h b/include/conf.h
---- a/include/conf.h	2026-12-27 20:02:08.301832639 +0100
-+++ b/include/conf.h	2026-12-30 14:11:59.389419778 +0100
+--- a/include/conf.h	2026-12-31 08:24:52.845517042 +0100
++++ b/include/conf.h	2026-12-31 08:24:53.047998255 +0100
 @@ -476,6 +476,18 @@
      int film_camera_color;      // set Canon My Colors to match the stock
      int film_dev_screen;        // blink the Print LED while a shot is processed
@@ -1214,8 +1185,8 @@ diff -ruN a/include/conf.h b/include/conf.h
      // RAW EV Histogram
      int raw_ev_histo_enable;
 diff -ruN a/modules/dng.c b/modules/dng.c
---- a/modules/dng.c	2026-12-29 08:06:49.635800422 +0100
-+++ b/modules/dng.c	2026-12-30 11:19:46.084054286 +0100
+--- a/modules/dng.c	2026-12-31 08:24:52.846727110 +0100
++++ b/modules/dng.c	2026-12-31 08:24:53.048130651 +0100
 @@ -186,6 +186,9 @@
  // Tags of specific entries in ifd1 below.
  #define RAW_DATA_TAG                0x111
