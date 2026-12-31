@@ -118,7 +118,7 @@ diff -ruN a/core/conf.c b/core/conf.c
  
 diff -ruN a/core/film.c b/core/film.c
 --- a/core/film.c	2026-12-27 09:36:15.844034721 +0100
-+++ b/core/film.c	2026-12-30 20:34:41.856235362 +0100
++++ b/core/film.c	2026-12-31 08:43:44.393019729 +0100
 @@ -49,6 +49,9 @@
  
  static void film_cc_suspend(void);
@@ -479,7 +479,7 @@ diff -ruN a/core/film.c b/core/film.c
      cc_calls++;
 -    if (!conf.film_camera_color || !camera_info.state.mode_rec)
 +    if (!camera_info.state.mode_rec)
-+        return;
+         return;
 +    if (!conf.film_camera_color)
 +    {
 +        // Only black & white stocks use the camera's own My Colors, so they come out truly neutral
@@ -500,11 +500,20 @@ diff -ruN a/core/film.c b/core/film.c
 +        }
 +        cc_active = 0;
 +        applied_stock = conf.film_stock;
-         return;
++        return;
 +    }
      if (cc_resume && (int)(cc_now() - cc_resume) >= 0) { cc_resume = 0; applied_stock = -1; }
      if (cc_resume)
          return;                     // wait until the shot has been developed
+@@ -740,7 +893,7 @@
+ }
+ 
+ //-------------------------------------------------------------------
+-// Status pill at the top of the shooting screen, replacing CHDK's separate
++// Status pill at the bottom left of the shooting screen, replacing CHDK's separate
+ // battery / card space / RAW indicators:  ● PORTRA G3 DNG | 87% 1.2G
+ 
+ static int pill_text(int x, int y, const char *t, color fg)
 @@ -885,9 +1038,34 @@
  
  static int canon_menu_open(void);
@@ -540,41 +549,38 @@ diff -ruN a/core/film.c b/core/film.c
      #if 0
      {
          char fdbg[64];
-@@ -920,6 +1098,33 @@
+@@ -920,6 +1098,22 @@
  #endif
  #endif
      apply_camera_colors();
 +    picker_base_valid = 0;          // the normal OSD is on screen: the picker must repaint its panel next time
 +
-+    // With a roll loaded the screen stays bare: film name and pose counter only
-+    if (roll_loaded())
++    // Roll finished: a centred message replaces the label
++    if (film_roll_full())
 +    {
 +        pill_valid = 0;
 +        if (canon_menu_open() || !camera_info.state.mode_rec || camera_info.state.mode_video)
 +            return;
 +        twoColors ink = MAKE_COLOR(COLOR_BLACK, COLOR_WHITE);
-+        if (film_roll_full())
-+        {
-+            int cx = camera_screen.disp_left + 8, cw = camera_screen.disp_width - 16;
-+            int cy = camera_screen.height/2 - 40;
-+            draw_string_justified(cx, cy,      "PELLICULE TERMINEE", MAKE_COLOR(COLOR_BLACK, COLOR_YELLOW_DK), 0, cw, TEXT_CENTER|TEXT_FILL);
-+            draw_string_justified(cx, cy + 24, "Rembobiner: ALT puis SET 2s", ink, 0, cw, TEXT_CENTER|TEXT_FILL);
-+            draw_string_justified(cx, cy + 44, "Urgence: SET + declencheur", ink, 0, cw, TEXT_CENTER|TEXT_FILL);
-+        }
-+        else if (conf.film_osd && !camera_info.state.is_shutter_half_press)
-+        {
-+            char c[8];
-+            sprintf(c, "%2d/%d", conf.film_roll_used, conf.film_roll_size);
-+            int rx = camera_screen.disp_left + camera_screen.disp_width - 8;
-+            draw_string_scaled(rx - 5*FONT_WIDTH*2, 8, c, MAKE_COLOR(COLOR_BLACK, COLOR_YELLOW_DK), 2, 2);
-+            draw_string(camera_screen.disp_left + 8, 8, current_stock()->tag, ink);
-+        }
++        int cx = camera_screen.disp_left + 8, cw = camera_screen.disp_width - 16;
++        int cy = camera_screen.height/2 - 40;
++        draw_string_justified(cx, cy,      "PELLICULE TERMINEE", MAKE_COLOR(COLOR_BLACK, COLOR_YELLOW_DK), 0, cw, TEXT_CENTER|TEXT_FILL);
++        draw_string_justified(cx, cy + 24, "Rembobiner: ALT puis SET 2s", ink, 0, cw, TEXT_CENTER|TEXT_FILL);
++        draw_string_justified(cx, cy + 44, "Urgence: SET + declencheur", ink, 0, cw, TEXT_CENTER|TEXT_FILL);
 +        return;
 +    }
  
      if (!conf.film_osd || canon_menu_open())
      {
-@@ -939,7 +1144,13 @@
+@@ -932,24 +1126,39 @@
+         return;
+     }
+ 
+-    static char grain[8], batt[8], space[8];
++    static char grain[12], batt[8], space[8];
+     const char *tag = conf.film_stock ? current_stock()->tag : "NO FILM";
+     int amount = grain_amount();
+     grain[0] = 0;
      if (conf.film_stock && amount > 0) sprintf(grain, " G%d", amount);
      const char *raw = conf.save_raw ? (conf.dng_raw ? " DNG" : " CRW") : "";
  
@@ -588,7 +594,29 @@ diff -ruN a/core/film.c b/core/film.c
      sprintf(batt, "%d%%", bp);
      unsigned mb = GetFreeCardSpaceKb() >> 10;
      if (mb >= 1024) sprintf(space, " %d.%dG", mb >> 10, ((mb & 1023) * 10) >> 10);
-@@ -961,7 +1172,7 @@
+     else sprintf(space, " %dM", mb);
+ 
++    // With a roll loaded the label is just the film and the pose counter
++    int roll = roll_loaded();
++    if (roll)
++    {
++        sprintf(grain, "  %2d/%d", conf.film_roll_used, conf.film_roll_size);
++        raw = "";
++        batt[0] = space[0] = 0;
++    }
++
+     int chars = strlen(tag) + strlen(grain) + strlen(raw) + strlen(batt) + strlen(space);
+-    int w = chars * FONT_WIDTH + 13 + 12 + 8;       // dot + separator gap + padding
++    int w = chars * FONT_WIDTH + 13 + (roll ? 0 : 12) + 8;      // dot + separator gap + padding
+     int h = FONT_HEIGHT;
+-    int x = camera_screen.disp_left + (camera_screen.disp_width - w) / 2;
+-    int y = 4;
++    int x = camera_screen.disp_left + 6;
++    int y = camera_screen.height - h - 10;     // bottom left: clear of Canon's top bar, the clock and ISO
+ 
+     // Repainting the pill background every cycle makes the bar flicker. Repaint it only when
+     // something changed (or now and then in case Canon drew over it); text alone repaints in place.
+@@ -961,13 +1170,14 @@
      if (full)
      {
          draw_rectangle(x, y, x + w, y + h + 3, MAKE_COLOR(COLOR_BLACK, COLOR_GREY_DK), RECT_BORDER1|DRAW_FILLED|RECT_ROUND_CORNERS);
@@ -597,7 +625,14 @@ diff -ruN a/core/film.c b/core/film.c
          strcpy(last_key, key);
          pill_valid = 1;
      }
-@@ -976,17 +1187,42 @@
+     int tx = pill_text(x + 13, y + 2, tag, conf.film_stock ? COLOR_WHITE : COLOR_GREY);
+     tx = pill_text(tx, y + 2, grain, COLOR_GREY_LT);
+     tx = pill_text(tx, y + 2, raw, COLOR_GREY_LT);
++    if (roll) return;
+     draw_vline(tx + 5, y + 4, h - 4, COLOR_GREY_DK);
+     tx = pill_text(tx + 12, y + 2, batt, bp <= 20 ? COLOR_RED : COLOR_GREY);
+     pill_text(tx, y + 2, space, (mb < 100) ? COLOR_RED : COLOR_GREY);
+@@ -976,17 +1186,42 @@
  //-------------------------------------------------------------------
  // Film picker: what the ALT button shows in record mode.
  //
@@ -648,7 +683,7 @@ diff -ruN a/core/film.c b/core/film.c
  // True while a Canon menu (MENU or FUNC.SET) is on screen: CHDK must leave the screen to Canon then
  #ifdef FILM_HOST_PREVIEW
  static int canon_menu_open(void) { return 0; }
-@@ -1006,75 +1242,165 @@
+@@ -1006,75 +1241,165 @@
          gui_set_need_restore();     // erase what CHDK drew; Canon's menu takes the screen
      was_open = open;
  #endif
@@ -730,8 +765,7 @@ diff -ruN a/core/film.c b/core/film.c
 -    draw_string_justified(ix, y+60, s->desc, label, 0, iw, TEXT_CENTER);
 +    // The panel itself is painted once, when the picker opens (or CHDK asks for a full redraw).
 +    int base = force_redraw || !picker_base_valid || last_w != w;
- 
--    draw_hline(ix, y+80, iw, COLOR_GREY_DK);
++
 +    twoColors bg     = MAKE_COLOR(COLOR_BLACK, COLOR_BLACK);
 +    twoColors faint  = MAKE_COLOR(COLOR_BLACK, COLOR_GREY);
 +    twoColors dim    = MAKE_COLOR(COLOR_BLACK, COLOR_GREY_DK);
@@ -786,6 +820,12 @@ diff -ruN a/core/film.c b/core/film.c
 +            draw_rectangle(fx, ny + FONT_HEIGHT/2 + FONT_HEIGHT, fx + nw - 1, ny + 2*FONT_HEIGHT - 1, bg, RECT_BORDER0|DRAW_FILLED);
 +        }
  
+-    draw_hline(ix, y+80, iw, COLOR_GREY_DK);
++        draw_string_justified(ix, iy, stock && stock < STOCK_TEXT_COUNT ? stock_info[stock] : "", muted, 0, iw, TEXT_LEFT|TEXT_FILL);
++        draw_string_justified(ix, dy, s->desc, faint, 0, iw, TEXT_LEFT|TEXT_FILL);
++        last_stock = stock;
++    }
+ 
 -    // grain: segmented meter + amount + size
 -    int amount = grain_amount();
 -    draw_string(ix, y+86, "GRAIN", label);
@@ -805,11 +845,6 @@ diff -ruN a/core/film.c b/core/film.c
 -    // key hints
 -    sprintf(buf, "<> film  ^v grain  SET size%s", raw_key_free() ? "  DISP raw" : "");
 -    draw_string_justified(ix, y+122, buf, label, 0, iw, TEXT_CENTER);
-+        draw_string_justified(ix, iy, stock && stock < STOCK_TEXT_COUNT ? stock_info[stock] : "", muted, 0, iw, TEXT_LEFT|TEXT_FILL);
-+        draw_string_justified(ix, dy, s->desc, faint, 0, iw, TEXT_LEFT|TEXT_FILL);
-+        last_stock = stock;
-+    }
-+
 +    int fav = fav_get(stock);
 +    int favonly = 0;
 +    if (stock != last_fav_stock || fav != last_fav || favonly != last_favonly)
@@ -867,7 +902,7 @@ diff -ruN a/core/film.c b/core/film.c
  }
  
  int film_picker_kbd(void)
-@@ -1084,18 +1410,44 @@
+@@ -1084,18 +1409,44 @@
  
      switch (kbd_get_autoclicked_key())
      {
@@ -904,19 +939,19 @@ diff -ruN a/core/film.c b/core/film.c
 +        set_armed = 0;
 +        conf.film_roll_size = conf.film_roll_used = 0;
 +        conf_save();
-+        return 1;
-+    }
-+    if (raw_key() != KEY_VIDEO && kbd_is_key_clicked(KEY_VIDEO))
-+    {
-+        fav_toggle(conf.film_stock);
          return 1;
      }
 -    if (raw_key_free() && kbd_is_key_clicked(KEY_DISPLAY))
++    if (raw_key() != KEY_VIDEO && kbd_is_key_clicked(KEY_VIDEO))
++    {
++        fav_toggle(conf.film_stock);
++        return 1;
++    }
 +    if (raw_key() && kbd_is_key_clicked(raw_key()))
      {
          gui_film_raw_enum(1, 0);
          return 1;
-@@ -1120,6 +1472,17 @@
+@@ -1120,6 +1471,17 @@
      return grain_text();
  }
  
@@ -934,7 +969,7 @@ diff -ruN a/core/film.c b/core/film.c
  const char* gui_film_grain_size_enum(int change, __attribute__ ((unused))int arg)
  {
      static char buf[20];
-@@ -1142,6 +1505,34 @@
+@@ -1142,6 +1504,34 @@
  }
  
  // RAW: Off / DNG / CRW maps onto the existing save_raw + dng_raw settings
