@@ -145,7 +145,7 @@ diff -ruN a/core/conf.c b/core/conf.c
  
 diff -ruN a/core/film.c b/core/film.c
 --- a/core/film.c	2026-12-27 09:36:15.844034721 +0100
-+++ b/core/film.c	2027-01-02 08:27:58.565201684 +0100
++++ b/core/film.c	2027-01-02 08:32:01.112275546 +0100
 @@ -12,6 +12,11 @@
  #include "debug_led.h"
  #include "film.h"
@@ -182,14 +182,14 @@ diff -ruN a/core/film.c b/core/film.c
 -    { "Expired Lomo", "LOMO", "Faded, cross-processed, dark corners", MC_OFF, Q(1.200), Q(0.250), Q(0.060), Q(0.938), { Q(-0.016), Q(0.010), Q(0.020) }, { Q(0.024), Q(0.016), Q(-0.024) }, 7, 2, Q(0.45) },
 -    { "Kodachrome 64", "K64", "Warm, rich reds, strong contrast", MC_OFF, Q(1.150), Q(0.340), Q(0.017), Q(0.978), { Q(-0.012), Q(0.006), Q(0.026) }, { Q(0.044), Q(0.014), Q(-0.044) }, 2, 0, Q(0.06) },
 +    { "Tri-X 400",        "TRI-X",   "Contrasty black & white, classic grain",   MC_BW,       Q(0.00),  Q(0.222),  Q(0.015),  Q(1.000), { 0, 0, 0 },                    { 0, 0, 0 },                     6, 1, 0, {0}, { BW_PUNCH, BW_PUNCH, BW_PUNCH } },
-+    { "HP5 Plus",         "HP5",     "Contrasty black & white, coarse grain",         MC_BW,       Q(0.00),  Q(0.217),  Q(0.000),  Q(0.971), { 0, 0, 0 },                    { 0, 0, 0 },                     7, 2, 0, {0}, { BW_PUNCH, BW_PUNCH, BW_PUNCH } },
++    { "HP5 Plus",         "HP5",     "Contrasty black & white, coarse grain",         MC_BW,       Q(0.00),  Q(0.217),  Q(0.017),  Q(0.971), { 0, 0, 0 },                    { 0, 0, 0 },                     7, 2, 0 },
 +    { "Kodachrome 64", "K64", "Warm, rich reds, strong contrast", MC_OFF, Q(1.00), Q(0.372), Q(0.008), Q(0.941), { Q(-0.009), Q(0.014), Q(0.038) }, { Q(0.049), Q(-0.015), Q(-0.016) }, 2, 0, Q(0.06) },
      { "Fuji Pro 400H", "PRO400H", "Soft pastel, airy cyan-green tint", MC_OFF, Q(0.920), Q(0.260), Q(0.047), Q(0.958), { Q(-0.016), Q(0.018), Q(0.024) }, { Q(0.022), Q(0.020), Q(-0.014) }, 3, 0, 0 },
 -    { "Polaroid", "POLA", "Faded instant film, blue shadows", MC_OFF, Q(0.950), Q(0.240), Q(0.060), Q(0.928), { Q(0.008), Q(0.010), Q(0.022) }, { Q(0.020), Q(0.012), Q(-0.016) }, 4, 1, Q(0.25) },
      { "Portra 800 v3",    "P800V3",  "Warm chrome, soft highlights, big grain",  MC_OFF,      Q(0.95),  Q(0.16),  Q(0.015), Q(0.965), { Q(0.006),  Q(0.002), Q(0.010) },  { Q(0.024),  Q(0.010), Q(-0.026) }, 6, 2, 0 },
 -    { "Last Summer Roll", "SUMMER",  "Warm summer negative, green-tinged shadows", MC_OFF,    Q(1.10),  Q(0.20),  Q(0.030), Q(0.975), { Q(-0.004), Q(0.010), Q(0.004) },  { Q(0.028),  Q(0.014), Q(-0.024) }, 4, 0, 0 },
      { "Classic Neg DR400","CNEG400", "Rich colour negative, green shadows",      MC_OFF,      Q(1.22),  Q(0.18),  Q(0.020), Q(0.970), { Q(-0.010), Q(0.016), Q(0.004) },  { Q(0.006),  Q(0.008), Q(-0.004) }, 3, 0, 0 },
-+    { "FP4 Plus 125", "FP4", "Classic fine-grain black & white", MC_BW, Q(0.00), Q(0.272), Q(0.066), Q(1.000), { 0, 0, 0 }, { 0, 0, 0 }, 2, 0, 0, {0}, { BW_PUNCH, BW_PUNCH, BW_PUNCH } },
++    { "FP4 Plus 125", "FP4", "Classic fine-grain black & white", MC_BW, Q(0.00), Q(0.272), Q(0.066), Q(1.000), { 0, 0, 0 }, { 0, 0, 0 }, 2, 0, 0 },
 +    { "Provia 100F", "PROVIA", "Neutral, accurate slide film", MC_OFF, Q(1.01), Q(0.275), Q(0.077), Q(0.997), { Q(-0.059), Q(-0.035), Q(-0.035) }, { Q(-0.023), Q(-0.061), Q(-0.053) }, 1, 0, 0 },
 +    { "Astia 100F", "ASTIA", "Soft, gentle slide film", MC_OFF, Q(0.99), Q(0.107), Q(0.036), Q(0.986), { Q(-0.013), Q(-0.023), Q(-0.021) }, { Q(-0.037), Q(-0.041), Q(-0.049) }, 1, 0, 0 },
 +    { "Night Flash CCD", "CCD", "Warm glow, rich colour, dark corners", MC_OFF, Q(1.30), Q(0.240), Q(0.045), Q(1.000), { Q(0.010), Q(0.000), Q(-0.010) }, { Q(0.015), Q(0.000), Q(-0.020) }, 2, 0, Q(0.25) },
